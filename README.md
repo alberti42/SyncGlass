@@ -76,6 +76,8 @@ SyncGlass lists iCloud Drive's transfers in one place: how many files are in fli
 2. Unzip it and move `SyncGlass.app` to the Applications folder.
 3. Open it. On the first launch, choose whether to watch iCloud Drive or all iCloud documents, whether to open SyncGlass at login, and whether to check for updates automatically.
 
+With [Homebrew](https://brew.sh), `brew install --cask alberti42/tap/syncglass` does steps 1 and 2. `brew uninstall --zap syncglass` also removes SyncGlass's settings, history and Recent list.
+
 The app is signed with a Developer ID and notarized by Apple. To check where a downloaded ZIP was built:
 
 ```sh

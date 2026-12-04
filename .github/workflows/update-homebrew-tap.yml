@@ -1,0 +1,70 @@
+name: Update Homebrew Tap
+
+# Triggered by the "released" event, which does not fire for pre-releases.
+# Downloads SyncGlass.zip from the release, and sets `version` and `sha256` in
+# Casks/syncglass.rb of https://github.com/alberti42/homebrew-tap.
+#
+# Secret (repository settings > Secrets and variables > Actions):
+#   HOMEBREW_TAP_DEPLOY_KEY  private SSH key whose public key is a deploy key
+#                            with write access on alberti42/homebrew-tap. The
+#                            same key serves SyncGlass, SpaceJumper and Magic
+#                            Warnings.
+
+on:
+  release:
+    types: [released]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to process (e.g. v1.0.0)'
+        required: true
+
+jobs:
+  update-cask:
+    if: github.event_name == 'workflow_dispatch' || github.event.release.prerelease == false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Download ZIP from release and compute its SHA-256
+        id: zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO:     ${{ github.repository }}
+          TAG:      ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          VERSION="${TAG#v}"
+          ZIP="SyncGlass.zip"
+          gh release download "$TAG" -R "$REPO" --pattern "$ZIP" --output "$RUNNER_TEMP/$ZIP"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(sha256sum "$RUNNER_TEMP/$ZIP" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the tap
+        env:
+          DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan github.com >> ~/.ssh/known_hosts
+          git clone git@github.com:alberti42/homebrew-tap.git tap
+
+      - name: Update the cask and push
+        working-directory: tap
+        env:
+          VERSION: ${{ steps.zip.outputs.version }}
+          SHA256:  ${{ steps.zip.outputs.sha256 }}
+        run: |
+          CASK=Casks/syncglass.rb
+          sed -i -E "s/^  version \".*\"/  version \"$VERSION\"/; s/^  sha256 \".*\"/  sha256 \"$SHA256\"/" "$CASK"
+          grep -q "^  version \"$VERSION\"$" "$CASK"
+          grep -q "^  sha256 \"$SHA256\"$" "$CASK"
+          if git diff --quiet; then
+            echo "$CASK already offers $VERSION"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git commit -am "syncglass $VERSION"
+          git push origin main
